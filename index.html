@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>極簡影像對比工具 v9.0</title>
+    <style>
+        body {
+            background-color: #000;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            user-select: none;
+            outline: none; /* 移除點擊時的藍框 */
+        }
+
+        #main-wrapper {
+            position: relative;
+            width: 98vw;
+            height: 96vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #000;
+        }
+
+        .upload-zone {
+            position: absolute;
+            top: 0;
+            width: 50%;
+            height: 100%;
+            z-index: 100;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #222;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            background: rgba(255,255,255,0.005);
+        }
+        .upload-zone:hover { color: #888; background: rgba(255,255,255,0.02); }
+        .zone-before { left: 0; border-right: 1px solid #111; }
+        .zone-after { right: 0; border-left: 1px solid #111; }
+
+        .comparison-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            display: none;
+        }
+
+        .img-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-size: contain;
+            background-position: center;
+            background-repeat: no-repeat;
+            pointer-events: none;
+        }
+
+        #layer-before { z-index: 10; } 
+        #layer-after { 
+            z-index: 20; 
+            clip-path: inset(0 0 0 50%);
+        }
+        
+        .smooth-transition {
+            transition: clip-path 0.1s ease-out;
+        }
+
+        #divider-line {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            width: 1px;
+            height: 100%;
+            background: rgba(255,255,255,0.4);
+            box-shadow: 0 0 10px rgba(255,255,255,0.3);
+            z-index: 50;
+            pointer-events: none;
+        }
+        
+        .divider-smooth {
+            transition: left 0.1s ease-out;
+        }
+
+        .tag {
+            position: absolute;
+            bottom: 30px;
+            font-size: 10px;
+            letter-spacing: 4px;
+            color: rgba(255,255,255,0.1);
+            z-index: 40;
+            pointer-events: none;
+        }
+        .tag-before { left: 40px; }
+        .tag-after { right: 40px; }
+
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body tabindex="0"> <div id="main-wrapper">
+        <div class="upload-zone zone-before" id="btnBefore"><span>IMPORT BEFORE</span></div>
+        <div class="upload-zone zone-after" id="btnAfter"><span>IMPORT AFTER</span></div>
+
+        <div class="comparison-container" id="container">
+            <div class="img-layer" id="layer-before"></div>
+            <div class="img-layer smooth-transition" id="layer-after"></div>
+            <div class="divider-smooth" id="divider-line"></div>
+            <div class="tag tag-before">BEFORE</div>
+            <div class="tag tag-after">AFTER</div>
+        </div>
+    </div>
+
+    <input type="file" id="inputBefore" accept="image/*">
+    <input type="file" id="inputAfter" accept="image/*">
+
+    <script>
+        const container = document.getElementById('container');
+        const layerAfter = document.getElementById('layer-after');
+        const divider = document.getElementById('divider-line');
+        const btnBefore = document.getElementById('btnBefore');
+        const btnAfter = document.getElementById('btnAfter');
+        const inputBefore = document.getElementById('inputBefore');
+        const inputAfter = document.getElementById('inputAfter');
+        
+        let hasBefore = false, hasAfter = false;
+        let isFollowing = true;
+        let currentStatus = 50; // 0 為全新, 100 為全舊
+
+        btnBefore.onclick = () => inputBefore.click();
+        btnAfter.onclick = () => inputAfter.click();
+
+        function checkInit() {
+            if (hasBefore && hasAfter) {
+                container.style.display = 'block';
+                btnBefore.style.display = 'none';
+                btnAfter.style.display = 'none';
+                document.body.focus(); // 自動聚焦以接收鍵盤操作
+            }
+        }
+
+        inputBefore.onchange = (e) => {
+            if (e.target.files[0]) {
+                document.getElementById('layer-before').style.backgroundImage = `url('${URL.createObjectURL(e.target.files[0])}')`;
+                hasBefore = true; checkInit();
+            }
+        };
+
+        inputAfter.onchange = (e) => {
+            if (e.target.files[0]) {
+                document.getElementById('layer-after').style.backgroundImage = `url('${URL.createObjectURL(e.target.files[0])}')`;
+                hasAfter = true; checkInit();
+            }
+        };
+
+        function updatePosition(percent, useInstant = false) {
+            percent = Math.max(0, Math.min(100, percent));
+            currentStatus = percent;
+            
+            if (useInstant) {
+                layerAfter.classList.remove('smooth-transition');
+                divider.classList.remove('divider-smooth');
+                void layerAfter.offsetWidth; 
+            } else {
+                layerAfter.classList.add('smooth-transition');
+                divider.classList.add('divider-smooth');
+            }
+            
+            divider.style.left = percent + '%';
+            layerAfter.style.clipPath = `inset(0 0 0 ${percent}%)`;
+        }
+
+        // --- 互動邏輯 ---
+
+        // 1. 單擊：切換跟隨/定格
+        container.onclick = () => { if (hasBefore && hasAfter) isFollowing = !isFollowing; };
+
+        // 2. 雙擊 & 空白鍵：瞬間切換
+        function instantToggle() {
+            if (!hasBefore || !hasAfter) return;
+            const target = (currentStatus <= 50) ? 100 : 0;
+            updatePosition(target, true);
+            isFollowing = false; // 切換後暫時定格
+        }
+
+        container.ondblclick = instantToggle;
+
+        // 鍵盤監聽
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault(); // 防止網頁捲動
+                instantToggle();
+            }
+        });
+
+        // 3. 懸浮移動
+        container.onmousemove = (e) => {
+            if (!isFollowing || !hasBefore || !hasAfter) return;
+            const rect = container.getBoundingClientRect();
+            const percent = ((e.clientX - rect.left) / rect.width) * 100;
+            updatePosition(percent);
+        };
+
+        // 4. 觸控支援
+        container.ontouchmove = (e) => {
+            if (!hasBefore || !hasAfter) return;
+            const rect = container.getBoundingClientRect();
+            const percent = ((e.touches[0].clientX - rect.left) / rect.width) * 100;
+            updatePosition(percent);
+            isFollowing = false;
+            e.preventDefault(); 
+        };
+    </script>
+</body>
+</html>
